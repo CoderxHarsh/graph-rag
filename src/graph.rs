@@ -1,7 +1,8 @@
 //! Neo4j access layer.
 //!
 //! Schema:
-//!   (:Document {id, title, hash})-[:HAS_CHUNK]->(:Chunk {id, idx, text, doc_title, embedding})
+//!   (:Document {id, title, hash})-[:HAS_CHUNK]->(:Chunk {id, idx, text, doc_title, embedding, page, page_end})
+//!   (page and page_end only for paged documents)
 //!   (:Chunk)-[:NEXT]->(:Chunk)                                  reading order
 //!   (:Chunk)-[:MENTIONS]->(:Entity {name, label, type, aliases, embedding})
 //!   (:Entity)-[:RELATED {type, chunk_id}]->(:Entity)             facts, with provenance
@@ -24,6 +25,8 @@ pub struct Candidate {
     pub id: String,
     pub doc: String,
     pub index: i64,
+    /// first and last page (1-based), for chunks of paged documents
+    pub pages: Option<(i64, i64)>,
     pub text: String,
     #[serde(skip)]
     pub embedding: Vec<f64>,
@@ -56,6 +59,7 @@ pub struct DocumentInfo {
 pub struct NewChunk {
     pub id: String,
     pub text: String,
+    pub pages: Option<(usize, usize)>,
     pub embedding: Vec<f64>,
 }
 
@@ -107,6 +111,7 @@ fn candidate(row: &Row) -> Result<Candidate> {
         id: row.get("id")?,
         doc: row.get("title")?,
         index: row.get("idx")?,
+        pages: row.get::<Option<i64>>("page")?.zip(row.get::<Option<i64>>("page_end")?),
         text: row.get("text")?,
         embedding: row.get("emb")?,
         vector_rank: None,
@@ -115,7 +120,8 @@ fn candidate(row: &Row) -> Result<Candidate> {
     })
 }
 
-const RETURN_CHUNK: &str = "RETURN c.id AS id, c.text AS text, c.idx AS idx, c.embedding AS emb, d.title AS title";
+const RETURN_CHUNK: &str = "RETURN c.id AS id, c.text AS text, c.idx AS idx, c.page AS page, c.page_end AS page_end, \
+    c.embedding AS emb, d.title AS title";
 
 impl Store {
     pub async fn connect(uri: &str, user: &str, pass: &str) -> Result<Self> {
@@ -195,7 +201,14 @@ impl Store {
             .chunks
             .iter()
             .enumerate()
-            .map(|(i, c)| bmap! { "id" => c.id.as_str(), "idx" => i as i64, "text" => c.text.as_str(), "emb" => c.embedding.clone() })
+            .map(|(i, c)| {
+                let mut m = bmap! { "id" => c.id.as_str(), "idx" => i as i64, "text" => c.text.as_str(), "emb" => c.embedding.clone() };
+                // without pages the keys stay absent, which Cypher reads as null (property not set)
+                if let Some((first, last)) = c.pages {
+                    m.extend(bmap! { "page" => first as i64, "page_end" => last as i64 });
+                }
+                m
+            })
             .collect();
         let next: Vec<HashMap<String, BoltType>> =
             doc.chunks.windows(2).map(|w| bmap! { "a" => w[0].id.as_str(), "b" => w[1].id.as_str() }).collect();
@@ -229,7 +242,8 @@ impl Store {
             query(
                 "MATCH (d:Document {id: $doc}) UNWIND $chunks AS ch \
                  CREATE (d)-[:HAS_CHUNK]->(:Chunk {id: ch.id, idx: ch.idx, text: ch.text, \
-                                                   doc_title: d.title, embedding: ch.emb})",
+                                                   doc_title: d.title, embedding: ch.emb, \
+                                                   page: ch.page, page_end: ch.page_end})",
             )
             .param("doc", doc.id.as_str())
             .param("chunks", chunks),

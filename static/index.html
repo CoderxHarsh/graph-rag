@@ -141,9 +141,9 @@
     <form class="form card" id="ingestForm">
       <h2>Add a document</h2>
       <input id="title" placeholder="Title" required>
-      <textarea id="text" placeholder="Paste text, or load a .txt / .md file below" required></textarea>
+      <textarea id="text" placeholder="Paste text, or load a .txt, .md or .pdf file below" required></textarea>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <input type="file" id="file" accept=".txt,.md,text/plain">
+        <input type="file" id="file" accept=".txt,.md,.pdf,text/plain,application/pdf">
         <span class="spacer" style="flex:1"></span>
         <button class="primary" id="ingestBtn">Ingest</button>
       </div>
@@ -171,7 +171,9 @@ function headers() {
   return h;
 }
 async function api(path, opts = {}) {
-  const r = await fetch(path, { ...opts, headers: headers() });
+  const h = headers();
+  if (opts.body instanceof FormData) delete h["content-type"]; // the browser sets the multipart boundary
+  const r = await fetch(path, { ...opts, headers: h });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
   return r.status === 204 ? null : r.json();
 }
@@ -206,7 +208,7 @@ function renderSources(list) {
   $("sources").innerHTML = list.length ? list.map((s) => `
     <div class="source" data-n="${s.n}">
       <div class="meta"><span class="n">[${s.n}]</span><span class="doc">${esc(s.document)}</span>
-        <span>chunk ${s.chunk_index}</span>${s.via_graph ? '<span class="badge ok">via graph</span>' : ""}
+        <span>${s.pages ? `page ${s.pages[0]}${s.pages[1] > s.pages[0] ? "–" + s.pages[1] : ""}` : `chunk ${s.chunk_index}`}</span>${s.via_graph ? '<span class="badge ok">via graph</span>' : ""}
         <span class="bar" title="score ${s.score}"><span style="width:${Math.round(s.score * 100)}%"></span></span><span>${s.score.toFixed(2)}</span></div>
       <div>${esc(s.text)}</div>
     </div>`).join("") : '<div class="empty">No passage passed the relevance threshold.</div>';
@@ -321,21 +323,30 @@ $("askForm").addEventListener("submit", async (ev) => {
 });
 
 // ---------- ingest ----------
+const pdfFile = () => { const f = $("file").files[0]; return f && /\.pdf$/i.test(f.name) ? f : null; };
 $("file").addEventListener("change", async () => {
-  const f = $("file").files[0];
+  const f = $("file").files[0], pdf = !!pdfFile();
+  // a PDF is parsed on the server, so there is no text to show or edit here
+  $("text").disabled = pdf;
   if (!f) return;
-  $("text").value = await f.text();
-  if (!$("title").value) $("title").value = f.name.replace(/\.(txt|md)$/i, "");
+  $("text").value = pdf ? "" : await f.text();
+  if (!$("title").value) $("title").value = f.name.replace(/\.(txt|md|pdf)$/i, "");
 });
 $("ingestForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   $("ingestBtn").disabled = true; $("ingestResult").textContent = "Chunking, embedding and extracting entities… (this calls the LLM once per chunk)";
   try {
-    const r = await api("/documents", { method: "POST", body: JSON.stringify({ title: $("title").value, text: $("text").value }) });
+    const pdf = pdfFile();
+    let r;
+    if (pdf) {
+      const form = new FormData();
+      form.append("title", $("title").value); form.append("file", pdf);
+      r = await api("/documents/pdf", { method: "POST", body: form });
+    } else r = await api("/documents", { method: "POST", body: JSON.stringify({ title: $("title").value, text: $("text").value }) });
     const total = (r.timings_ms.find((t) => t.stage === "total") || {}).ms;
     $("ingestResult").innerHTML = r.duplicate
       ? `Already ingested as <span class="mono">${esc(r.document_id)}</span>; nothing written.`
-      : `Stored <b>${r.chunks}</b> chunks, <b>${r.entities}</b> entities (${r.merged_entities} merged), <b>${r.relations}</b> facts${total ? ` in ${(total / 1000).toFixed(1)} s` : ""}.`;
+      : `Stored <b>${r.chunks}</b> chunks, <b>${r.entities}</b> entities (${r.merged_entities} merged), <b>${r.relations}</b> facts${total ? ` in ${(total / 1000).toFixed(1)} s` : ""}.` + (r.pages && r.pages.without_text ? ` <span class="error">${r.pages.without_text} of ${r.pages.total} pages have no text (scanned) and were skipped.</span>` : "");
     loadStats();
   } catch (e) { $("ingestResult").innerHTML = `<span class="error">${esc(e.message)}</span>`; }
   finally { $("ingestBtn").disabled = false; }

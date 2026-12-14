@@ -102,6 +102,8 @@ pub struct Config {
     /// allowed CORS origins; empty = no CORS headers (the bundled UI is same-origin)
     pub cors_origins: Vec<String>,
     pub max_body_bytes: usize,
+    /// separate, larger limit for `POST /documents/pdf`
+    pub max_pdf_bytes: usize,
     pub max_concurrent_queries: usize,
     pub query_timeout_secs: u64,
     pub ingest_timeout_secs: u64,
@@ -231,6 +233,7 @@ impl Config {
                 .map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
                 .unwrap_or_default(),
             max_body_bytes: e.parse("MAX_BODY_BYTES", 5 * 1024 * 1024)?,
+            max_pdf_bytes: e.parse("MAX_PDF_BYTES", 20 * 1024 * 1024)?,
             max_concurrent_queries: e.parse("MAX_CONCURRENT_QUERIES", 4)?,
             query_timeout_secs: e.parse("QUERY_TIMEOUT_SECS", 120)?,
             ingest_timeout_secs: e.parse("INGEST_TIMEOUT_SECS", 900)?,

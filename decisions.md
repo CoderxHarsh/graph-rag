@@ -265,6 +265,34 @@ was no." is a real sentence ending and more common than "No. 5".
 
 ---
 
+### 3.10 PDF ingestion: text layer, cleaned, with page numbers
+**Decision:** `POST /documents/pdf` extracts text per page with the `pdf-extract` crate, cleans it
+(`src/pdf.rs`), and then uses the same pipeline as plain text. Chunks store the pages they come from.
+**Why each extra step exists:**
+- *Cleaning:* a PDF stores positioned glyphs, not paragraphs. Without it, wrapped lines, "main-/tenance"
+  and a footer on every page end up in chunks and entities.
+- *Chunking across pages:* pages are joined before chunking, so a sentence that runs over a page end stays
+  whole. A marker character tracks the page while splitting.
+- *Page numbers in sources:* a citation into a 200-page PDF is only checkable if it names the page.
+- *Blocking thread:* parsing is CPU-bound and the parser can panic on malformed files. In its own thread
+  that becomes a 400 for one request.
+- *Separate size limit:* `MAX_PDF_BYTES` (20 MB), since PDFs are much larger than their text.
+
+**Alternatives considered:** PDF-to-Markdown converters (Docling, Marker, MarkItDown). Layout-aware ones
+handle tables, headings and scans better, but add a Python service, and some need large models. They fit
+as an optional external service, like the cross-encoder (2.7).
+**Limitation:** no OCR, tables lose their structure, and private-use glyphs are dropped.
+**Measured on a 40-page PDF** (26 questions, `eval/results_pdf_guide.md`):
+- 23/26 overall. All 19 answered questions cite a passage whose page range includes the expected page.
+- The PDF set its code font letter by letter ("c h u n k _ i d"), so cleaning now joins such runs.
+- 28 of 128 extraction outputs hit the 1,024-token limit. Cut-off JSON doesn't parse, so those chunks got
+  no entities. Not fixed yet; options are a higher limit, smaller extraction inputs, or keeping the
+  complete items of a cut-off reply.
+- One wrong answer (an invented "binary search") passed both the lexical verifier and the LLM judge. Word
+  overlap can't catch a single invented detail in a supported sentence (9.5).
+
+---
+
 ## 4. API and operations
 
 ### 4.1 Library crate plus a thin `main.rs`
@@ -635,11 +663,19 @@ Both fixes apply to every row and both versions, and the original code was re-sc
 **Observed:** in one ablation row the model wrote "HeliosOS 3.2 was released in 2022 [1][3]". The
 true date is March 2024. Passage [3] contains "2022" in an unrelated sentence ("he left in 2022"), so
 the number check passed.
-**Decision:** documented as a limitation rather than patched with a heuristic. The fix that actually
-generalises is checking numbers within the same sentence of the passage, or `VERIFY_MODE=llm`.
-**Why:** the lexical check verifies that a number *appears* in the cited passage, not that it is
-*attached to the same fact*. Saying so plainly is better than overstating what the verifier
-guarantees.
+**Decision:** a number now counts only if it appears in a passage *sentence* that shares a content word
+with the claim or the question:
+- Units and month names don't count as shared words. "36 months" of lease is not "36 months" of warranty.
+- A sentence starting with a pronoun ("It dates from 1889") also counts the words of the one before it.
+- The question counts because short answers leave their subject to it. Found in a manual test: "The
+  overlap is 150 characters" was correct but dropped, because the source sentence says "each new chunk
+  ... up to 150 chars" and only the question mentions chunks.
+
+**Evidence:** replaying the 159 factual sentences recorded in the hand-written evals against the source
+documents, the new rule drops none that the old rule accepted. The check was offline; the full eval has
+not been re-run.
+**Still open:** two facts in one sentence ("24 months for Atlas and 12 months for Pixie") can be swapped.
+That needs `VERIFY_MODE=llm`.
 
 ### 9.6 Judge in a separate pass after all queries
 **Decision:** the eval now asks every question for every configuration first, then runs the LLM judge

@@ -1,7 +1,7 @@
 //! Ingestion and grounded question answering.
 
 use crate::{
-    chunker,
+    chunker::{self, Chunk},
     config::{Config, RerankMode, VerifyMode, Weights},
     entity::{self, Extraction, LocalEntity},
     graph::{Candidate, DocumentInfo, Fact, NewChunk, NewDocument, NewEntity, Store},
@@ -53,7 +53,16 @@ pub struct IngestResult {
     pub relations: usize,
     /// surface forms merged into another entity (within the document or with existing ones)
     pub merged_entities: usize,
+    /// PDFs only: total pages, and how many had no text layer (scanned images)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pages: Option<PageCount>,
     pub timings_ms: Timings,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct PageCount {
+    pub total: usize,
+    pub without_text: usize,
 }
 
 /// Per-request overrides of the retrieval/answer configuration (used by the ablation eval).
@@ -86,6 +95,9 @@ pub struct Source {
     pub document: String,
     pub chunk_id: String,
     pub chunk_index: i64,
+    /// first and last page (1-based), for PDFs
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pages: Option<(i64, i64)>,
     pub score: f64,
     pub via_graph: bool,
     pub text: String,
@@ -197,9 +209,27 @@ impl Rag {
     }
 
     pub async fn ingest(&self, title: &str, text: &str) -> Result<IngestResult> {
+        let chunk = || chunker::chunk_text(text, self.cfg.chunk_size, self.cfg.chunk_overlap);
+        self.ingest_chunks(title, content_hash(text), chunk).await
+    }
+
+    /// Ingest a paged document (a PDF); its chunks remember the pages they come from.
+    pub async fn ingest_pages(&self, title: &str, pages: &[String]) -> Result<IngestResult> {
+        let chunk = || chunker::chunk_pages(pages, self.cfg.chunk_size, self.cfg.chunk_overlap);
+        let mut r = self.ingest_chunks(title, content_hash(&pages.join(" ")), chunk).await?;
+        let without_text = pages.iter().filter(|p| p.trim().is_empty()).count();
+        r.pages = Some(PageCount { total: pages.len(), without_text });
+        Ok(r)
+    }
+
+    async fn ingest_chunks(
+        &self,
+        title: &str,
+        hash: String,
+        chunk: impl FnOnce() -> Vec<Chunk>,
+    ) -> Result<IngestResult> {
         let total = Instant::now();
         let mut t = Timings::default();
-        let hash = content_hash(text);
         if let Some(doc) = self.store.find_by_hash(&hash).await? {
             return Ok(IngestResult {
                 document_id: doc.id,
@@ -209,15 +239,13 @@ impl Rag {
                 entities: 0,
                 relations: 0,
                 merged_entities: 0,
+                pages: None,
                 timings_ms: t,
             });
         }
 
         let s = Instant::now();
-        let chunks: Vec<String> = chunker::chunk_text(text, self.cfg.chunk_size, self.cfg.chunk_overlap)
-            .into_iter()
-            .map(|c| c.text)
-            .collect();
+        let (chunks, pages): (Vec<String>, Vec<_>) = chunk().into_iter().map(|c| (c.text, c.pages)).unzip();
         t.record("chunk", s);
 
         // embeddings carry the document title as context ("Pixie Drone Handbook\nIt weighs 1.2 kg.")
@@ -245,8 +273,9 @@ impl Rag {
         let doc_id = uuid::Uuid::new_v4().to_string();
         let new_chunks: Vec<NewChunk> = chunks
             .into_iter()
+            .zip(pages)
             .zip(embeddings)
-            .map(|(text, embedding)| NewChunk { id: uuid::Uuid::new_v4().to_string(), text, embedding })
+            .map(|((text, pages), embedding)| NewChunk { id: uuid::Uuid::new_v4().to_string(), text, pages, embedding })
             .collect();
         let canon = |name: &str| {
             let k = entity::norm_entity(name);
@@ -294,6 +323,7 @@ impl Rag {
             entities: n_ent,
             relations: n_rel,
             merged_entities: resolved.merged,
+            pages: None,
             timings_ms: t,
         })
     }
@@ -511,6 +541,7 @@ impl Rag {
                 document: s.chunk.doc.clone(),
                 chunk_id: s.chunk.id.clone(),
                 chunk_index: s.chunk.index,
+                pages: s.chunk.pages,
                 score: (s.score * 1000.0).round() / 1000.0,
                 via_graph: s.chunk.via_graph,
                 text: s.chunk.text.clone(),
@@ -563,9 +594,9 @@ impl Rag {
         // verify every sentence against the passages it cites
         let s = Instant::now();
         let passages: Vec<String> = sources.iter().map(|s| format!("{} {}", s.document, s.text)).collect();
-        let mut v = verify::verify(&raw, &passages, plan.verify != VerifyMode::Off);
+        let mut v = verify::verify(question, &raw, &passages, plan.verify != VerifyMode::Off);
         if plan.verify == VerifyMode::Llm && !v.refused {
-            v = self.llm_verify(v, &passages).await;
+            v = self.llm_verify(question, v, &passages).await;
         }
         t.record("verify", s);
         t.record("total", total);
@@ -596,7 +627,7 @@ impl Rag {
     }
 
     /// Second opinion on the sentences that survived lexical verification.
-    async fn llm_verify(&self, v: Verification, passages: &[String]) -> Verification {
+    async fn llm_verify(&self, question: &str, v: Verification, passages: &[String]) -> Verification {
         let claims = verify::claims(&v.answer);
         if claims.is_empty() {
             return v;
@@ -625,7 +656,7 @@ impl Rag {
             }
         }
         // re-run the lexical pass on what is left to rebuild citations/refusal consistently
-        let mut out = verify::verify(&kept.join(" "), passages, true);
+        let mut out = verify::verify(question, &kept.join(" "), passages, true);
         out.unsupported = unsupported;
         out.repaired = v.repaired;
         out

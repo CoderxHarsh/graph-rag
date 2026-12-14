@@ -11,6 +11,7 @@ pub mod entity;
 pub mod error;
 pub mod graph;
 pub mod llm;
+pub mod pdf;
 pub mod rag;
 pub mod rerank;
 pub mod verify;

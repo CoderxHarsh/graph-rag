@@ -15,7 +15,10 @@ harness that measures every component in an ablation.
 | Answerable questions wrongly refused | 2 of 21 | **0 of 21** |
 | Unanswerable questions answered anyway | 0 of 8 | **0 of 8** |
 
-This is a small smoke test, not a benchmark. Results on HotpotQA, a public multi-hop benchmark, will be
+On a real 40-page PDF (26 questions) the same setup scores **88.5% (23/26)**: see
+[40-page PDF](#40-page-pdf).
+
+Both are small tests, not benchmarks. Results on HotpotQA, a public multi-hop benchmark, will be
 updated later.
 
 **Design notes:** every decision, the alternatives considered, and the measurements behind it are in
@@ -28,6 +31,7 @@ updated later.
 ```mermaid
 flowchart LR
   subgraph Ingest
+    P[PDF] --> PX[extract text per page,<br/>clean it] --> B
     A[text] --> B[sentence-aware chunks]
     B --> C[embed<br/>title + chunk]
     B --> D[LLM extracts typed<br/>entities + relations]
@@ -57,7 +61,8 @@ can show the facts they used and deleting a document removes exactly its facts.
    without calling the model.
 2. **Citation-forcing prompt.** The model answers only from numbered passages and must cite them.
 3. **Claim verification** ([src/verify.rs](src/verify.rs)). Every sentence must be supported by the
-   passages it cites: all of its numbers present and most of its content words. A sentence with a
+   passages it cites: most of its content words present, and each number found in a passage sentence
+   about the same thing. A sentence with a
    missing or wrong citation is matched to the passage that supports it. Unsupported sentences are
    removed and reported in `unsupported_claims`. If nothing supported remains, the answer becomes a
    refusal.
@@ -84,6 +89,39 @@ What this does and doesn't show:
 - Graph expansion and claim verification changed no outcome here. With only 14 chunks and 5 retrieved,
   plain vector search already finds almost everything.
 - LLM re-ranking roughly doubled latency for no gain, so it is off by default.
+
+### 40-page PDF
+
+One 40-page technical PDF uploaded through `POST /documents/pdf` (128 chunks), 26 questions: 20 answerable,
+6 not. The questions were fixed before the run. Same models and settings, top 5 passages.
+
+| Configuration | Overall | Recall | MRR | Answer correct (keywords / judge) | False refusal | Hallucination | p50 / p95 ms |
+|---|---|---|---|---|---|---|---|
+| Vector only | 80.8% | 0.800 | 0.735 | 75% / 90% | 1/20 | 0/6 | 1002 / 1840 |
+| + full-text (RRF) | 88.5% | 0.900 | 0.802 | 85% / 95% | 1/20 | 0/6 | 972 / 2101 |
+| + graph expansion | 88.5% | 0.900 | 0.802 | 85% / 95% | 1/20 | 0/6 | 726 / 995 |
+| **+ hybrid re-rank (default)** | **88.5%** | 0.900 | 0.900 | 85% / 95% | 1/20 | 0/6 | 895 / 1464 |
+| + LLM re-rank | 88.5% | 0.900 | 0.875 | 85% / 95% | 1/20 | 0/6 | 1911 / 2543 |
+| Default, verification off | 84.6% | 0.900 | 0.900 | 80% / 90% | 2/20 | 0/6 | 732 / 1048 |
+
+"Hallucination" counts only unanswerable questions that got an answer.
+
+- Full-text search found evidence for two questions that vector search missed. Hybrid re-ranking moved the
+  right passage higher (MRR 0.802 to 0.900) without changing the score. Graph expansion changed nothing.
+- All 19 questions the default answered cite a passage whose page range includes the expected page.
+- The three failures of the default:
+  - One question was refused because its passage wasn't retrieved.
+  - One answer is right but misses the expected keywords.
+  - One answer is **wrong and got through**: the model explained a constant-time comparison with an invented
+    "binary search". Most of its words are in the cited passage, so the lexical verifier kept it, and the
+    LLM judge also marked it correct.
+- Ingestion took 18 minutes, 17 of them entity extraction. For 28 of 128 chunks the extraction output hit
+  the 1,024-token limit and was discarded, so those chunks are searchable but have no graph data. Graph
+  expansion was therefore tested on an incomplete graph.
+- LLM re-ranking returned unusable output 17 times and fell back to the hybrid score.
+
+The PDF itself is not published, so this run can't be reproduced from the repo. The questions and every
+answer are in [eval/](eval/).
 
 ### HotpotQA and retrieval at scale
 
@@ -121,6 +159,7 @@ curl -XPOST localhost:8080/documents -H 'content-type: application/json' \
   -d '{"title":"Notes","text":"Rust connects to Neo4j over Bolt using the neo4rs crate."}'
 curl -XPOST localhost:8080/query -H 'content-type: application/json' \
   -d '{"question":"How does Rust connect to Neo4j?"}'
+curl localhost:8080/documents/pdf -F file=@manual.pdf     # answers then cite page numbers
 ```
 
 ### API
@@ -128,6 +167,7 @@ curl -XPOST localhost:8080/query -H 'content-type: application/json' \
 | Method | Path | |
 |---|---|---|
 | `POST` | `/documents` (`/ingest`) | `{title, text}` → chunks, entities, relations, merged entities, per-stage timings. Identical text is detected and not stored twice. |
+| `POST` | `/documents/pdf` | multipart `file` (and optional `title`): a PDF with a text layer. Sources then carry `pages`. |
 | `GET` | `/documents` | list |
 | `DELETE` | `/documents/{id}` | removes the document, its chunks, the facts extracted from them, and orphaned entities |
 | `POST` | `/query` | `{question, top_k?, fulltext?, graph?, rerank?, min_score?, verify?, weights?}` → answer, `refused` + `refusal_reason`, sources, graph facts, `unsupported_claims`, per-stage timings |
@@ -155,7 +195,7 @@ with a message naming the variable. The most important ones:
 
 ## Engineering
 
-- **Tests:** 46 unit tests (chunking, fusion, re-ranking, verification, entity rules, config,
+- **Tests:** 59 unit tests (chunking, PDF cleaning, fusion, re-ranking, verification, entity rules, config,
   metrics). Integration tests run the real pipeline against Neo4j with a fake in-process model server,
   so they're deterministic and need no GPU:
   `NEO4J_TEST_URI=127.0.0.1:7687 cargo test --test integration`. The integration tests **wipe** that
@@ -173,14 +213,19 @@ with a message naming the variable. The most important ones:
 
 ## Limitations
 
-- The lexical verifier checks that a sentence's numbers and words appear in the cited passage, not
-  that they belong to the same fact. A number from an unrelated sentence of the same passage passes.
+- The lexical verifier ties a number to a sentence, not to a fact. If one sentence says "24 months for
+  Atlas and 12 months for Pixie", swapping the two still passes.
   `VERIFY_MODE=llm` adds a model check ([decisions.md](decisions.md) 9.5).
+- The lexical verifier checks word overlap, so an invented detail inside an otherwise supported sentence
+  can pass (seen once in the [PDF test](#40-page-pdf)).
+- Dense chunks can exceed the extraction token limit and then get no graph data.
+- PDFs: only the text layer is read. Scanned pages are skipped (no OCR), tables become plain lines, and
+  glyphs a font doesn't map to Unicode are lost.
 - Entity resolution is rule-based (type + name patterns). It doesn't resolve pronouns or
   descriptions ("the company").
 - Ingestion is dominated by the extraction LLM call (more than 94% of the time on a laptop GPU).
-- The published results cover only 29 hand-written questions with a 3B local model. That is too few to
-  show which components help ([eval/README.md](eval/README.md)).
+- The published results cover only 55 questions (29 hand-written, 26 on one PDF) with a 3B local model.
+  That is too few to show which components help ([eval/README.md](eval/README.md)).
 
 ## Layout
 
@@ -193,6 +238,7 @@ src/
   verify.rs     per-sentence claim verification and citation repair
   entity.rs     extraction parsing, normalisation, entity resolution
   chunker.rs    sentence-aware chunking
+  pdf.rs        PDF to clean text per page
   llm.rs        Ollama / OpenAI-compatible client, retries, streaming
   config.rs     strict env config
   bin/eval.rs           benchmark harness: ablation, LLM judge, weight tuning

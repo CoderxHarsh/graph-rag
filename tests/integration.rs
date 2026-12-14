@@ -224,6 +224,36 @@ async fn graph_expansion_reaches_chunks_through_shared_entities() {
 }
 
 #[tokio::test]
+async fn pdf_upload_answers_with_page_numbers() {
+    let _db = DB.lock().await;
+    let Some(rag) = setup(&[("CHUNK_SIZE", "60"), ("CHUNK_OVERLAP", "0")]).await else { return };
+    let state = Arc::new(AppState { rag, metrics: None, query_slots: Semaphore::new(2) });
+    let base = start(api::router(state)).await;
+    let http = reqwest::Client::new();
+    let upload = async |file: &[u8]| {
+        let mut body =
+            b"--XX\r\ncontent-disposition: form-data; name=\"file\"; filename=\"Drone.pdf\"\r\n\r\n".to_vec();
+        body.extend_from_slice(file);
+        body.extend_from_slice(b"\r\n--XX--\r\n");
+        let req = http.post(format!("{base}/documents/pdf")).header("content-type", "multipart/form-data; boundary=XX");
+        req.body(body).send().await.unwrap()
+    };
+
+    let r = upload(include_bytes!("fixtures/manual.pdf")).await;
+    assert_eq!(r.status(), 200);
+    let r: Value = r.json().await.unwrap();
+    assert_eq!(r["title"], "Drone");
+    assert_eq!(r["pages"], json!({"total": 3, "without_text": 0}));
+
+    let q = json!({"question": "How often does the Zephyr drone need maintenance?"});
+    let a: Value = http.post(format!("{base}/query")).json(&q).send().await.unwrap().json().await.unwrap();
+    let s = a["sources"].as_array().unwrap().iter().find(|s| s["text"].as_str().unwrap().contains("90 days")).unwrap();
+    assert_eq!(s["pages"], json!([2, 2]), "{a}");
+
+    assert_eq!(upload(b"not a pdf").await.status(), 400);
+}
+
+#[tokio::test]
 async fn api_requires_key_when_configured() {
     let _db = DB.lock().await;
     let Some(rag) = setup(&[("API_KEY", "s3cret")]).await else { return };

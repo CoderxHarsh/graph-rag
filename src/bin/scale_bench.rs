@@ -131,7 +131,7 @@ async fn main() -> Result<()> {
                         });
                     }
                 }
-                chunks.push(NewChunk { id, text: text.join(" "), embedding: rng.unit_vec(dim) });
+                chunks.push(NewChunk { id, text: text.join(" "), pages: None, embedding: rng.unit_vec(dim) });
             }
             written += chunks.len();
             doc_no += 1;

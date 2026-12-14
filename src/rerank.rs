@@ -239,6 +239,7 @@ mod tests {
             id: id.into(),
             doc: "d".into(),
             index: 0,
+            pages: None,
             text: text.into(),
             embedding: emb,
             vector_rank: None,

@@ -4,3 +4,4 @@ target
 eval/data/
 # personal notes
 *.pdf
+!tests/fixtures/*.pdf

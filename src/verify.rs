@@ -2,7 +2,8 @@
 //!
 //! The answer is split into sentences and every sentence must be supported by the
 //! passage(s) it cites:
-//!   - every number in the sentence appears in those passages, and
+//!   - every number in the sentence appears in those passages, in a sentence that is
+//!     about the same thing (shares a content word with the claim or the question), and
 //!   - at least `MIN_OVERLAP` of its content words do (light stemming).
 //!
 //! Citation numbers that don't exist are removed. A sentence without a citation
@@ -15,11 +16,63 @@
 //! Statements of absence ("the documents do not say ...") need no word overlap,
 //! but any numbers in them must still be supported.
 
-use crate::rerank::tokenize;
+use crate::{chunker::split_sentences, rerank::tokenize};
 use std::collections::HashSet;
 
 pub const REFUSAL: &str = "I don't know based on the provided documents.";
 const MIN_OVERLAP: f64 = 0.5;
+
+/// Units and month names travel with numbers of any fact ("12 months" of warranty, of a
+/// lease), so sharing one does not show that two sentences are about the same thing.
+const UNITS: &[&str] = &[
+    "second",
+    "seconds",
+    "minute",
+    "minutes",
+    "hour",
+    "hours",
+    "day",
+    "days",
+    "week",
+    "weeks",
+    "month",
+    "months",
+    "year",
+    "years",
+    "kg",
+    "km",
+    "cm",
+    "mm",
+    "meter",
+    "meters",
+    "metres",
+    "euro",
+    "euros",
+    "dollar",
+    "dollars",
+    "usd",
+    "eur",
+    "percent",
+    "hundred",
+    "thousand",
+    "million",
+    "billion",
+    "january",
+    "february",
+    "march",
+    "april",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
+/// Sentences starting with one of these take their subject from the sentence before.
+const PRONOUNS: &[&str] =
+    &["it", "its", "they", "their", "he", "his", "she", "her", "this", "that", "these", "those", "both"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verification {
@@ -215,6 +268,39 @@ fn stem(w: &str) -> String {
     w.chars().take(5).collect()
 }
 
+/// Every number of the claim appears in an evidence sentence that shares a content word
+/// with the claim or the question, so "he left in 2022" cannot support "HeliosOS was released in 2022".
+/// A sentence that starts with a pronoun also counts the words of the one before it.
+fn numbers_anchored(question: &str, claim: &str, evidence: &str) -> bool {
+    let mut missing = numbers(claim);
+    if missing.is_empty() {
+        return true;
+    }
+    let words = |s: &str| -> HashSet<String> {
+        let is_word = |t: &String| !t.starts_with(|c: char| c.is_ascii_digit()) && !UNITS.contains(&t.as_str());
+        tokenize(s).iter().filter(|t| is_word(t)).map(|t| stem(t)).collect()
+    };
+    let mut anchors = words(claim);
+    // a claim of only numbers and units ("12 months.") has nothing to anchor to
+    let bare = anchors.is_empty();
+    // short answers leave their subject to the question ("The overlap is 150 characters.")
+    anchors.extend(words(question));
+    let mut context: HashSet<String> = HashSet::new();
+    for sentence in split_sentences(evidence) {
+        let first = sentence.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty()).unwrap_or("");
+        let mut here = words(&sentence);
+        if PRONOUNS.contains(&first.to_lowercase().as_str()) {
+            here.extend(context);
+        }
+        if bare || !anchors.is_disjoint(&here) {
+            let found = numbers(&sentence);
+            missing.retain(|n| !found.contains(n));
+        }
+        context = here;
+    }
+    missing.is_empty()
+}
+
 /// Support of one claim by an evidence text: (numbers all present, content overlap).
 fn support(claim: &str, evidence: &str) -> (bool, f64) {
     let ev_nums = numbers(evidence);
@@ -227,14 +313,14 @@ fn support(claim: &str, evidence: &str) -> (bool, f64) {
     (nums_ok, overlap)
 }
 
-fn supported(claim: &Claim, evidence: &str) -> bool {
+fn supported(question: &str, claim: &Claim, evidence: &str) -> bool {
     let (nums_ok, overlap) = support(&claim.text, evidence);
-    nums_ok && (claim.absence || overlap >= MIN_OVERLAP)
+    nums_ok && (claim.absence || (overlap >= MIN_OVERLAP && numbers_anchored(question, &claim.text, evidence)))
 }
 
-/// Verify `raw` against `passages` (index 0 is citation [1]). With `check_support`
+/// Verify `raw`, the answer to `question`, against `passages` (index 0 is citation [1]). With `check_support`
 /// false only citation numbers are validated (the pre-claim-check behaviour).
-pub fn verify(raw: &str, passages: &[String], check_support: bool) -> Verification {
+pub fn verify(question: &str, raw: &str, passages: &[String], check_support: bool) -> Verification {
     let n = passages.len();
     let mut cl = claims(raw);
     for c in &mut cl {
@@ -281,9 +367,9 @@ pub fn verify(raw: &str, passages: &[String], check_support: bool) -> Verificati
             }
             continue;
         }
-        let joined = |ks: &[usize]| ks.iter().map(|k| passages[k - 1].as_str()).collect::<Vec<_>>().join(" ");
+        let joined = |ks: &[usize]| ks.iter().map(|k| passages[k - 1].as_str()).collect::<Vec<_>>().join("\n\n");
         // the model's own citation wins when it supports the sentence
-        if !c.cites.is_empty() && supported(&c, &joined(&c.cites)) {
+        if !c.cites.is_empty() && supported(question, &c, &joined(&c.cites)) {
             kept.push((c.clone(), c.cites));
             continue;
         }
@@ -294,10 +380,10 @@ pub fn verify(raw: &str, passages: &[String], check_support: bool) -> Verificati
         // otherwise attribute: inherited citation, best single passage, best pair (multi-hop)
         let overlap = |ks: &[usize]| support(&c.text, &joined(ks)).1;
         let mut options: Vec<Vec<usize>> = Vec::new();
-        if !cites.is_empty() && supported(&c, &joined(&cites)) {
+        if !cites.is_empty() && supported(question, &c, &joined(&cites)) {
             options.push(cites.clone());
         }
-        options.extend((1..=n).filter(|k| supported(&c, &passages[k - 1])).map(|k| vec![k]));
+        options.extend((1..=n).filter(|k| supported(question, &c, &passages[k - 1])).map(|k| vec![k]));
         let best = options.into_iter().reduce(|a, b| if overlap(&b) > overlap(&a) { b } else { a });
         let best = best.or_else(|| {
             let mut top: Vec<(usize, f64)> = (1..=n).map(|k| (k, overlap(&[k]))).collect();
@@ -306,7 +392,7 @@ pub fn verify(raw: &str, passages: &[String], check_support: bool) -> Verificati
             (0..top.len())
                 .flat_map(|a| (a + 1..top.len()).map(move |b| (a, b)))
                 .map(|(a, b)| vec![top[a].min(top[b]), top[a].max(top[b])])
-                .find(|ks| supported(&c, &joined(ks)))
+                .find(|ks| supported(question, &c, &joined(ks)))
         });
         match best {
             Some(ks) => {
@@ -351,6 +437,10 @@ pub fn verify(raw: &str, passages: &[String], check_support: bool) -> Verificati
 mod tests {
     use super::*;
 
+    fn verify(raw: &str, passages: &[String], check_support: bool) -> Verification {
+        super::verify("", raw, passages, check_support)
+    }
+
     fn p(texts: &[&str]) -> Vec<String> {
         texts.iter().map(|s| s.to_string()).collect()
     }
@@ -390,6 +480,45 @@ mod tests {
         let v = verify("The warranty for Atlas is 36 months [1].", &ps, true);
         assert!(v.refused);
         assert_eq!(v.unsupported, vec!["The warranty for Atlas is 36 months."]);
+    }
+
+    #[test]
+    fn number_from_an_unrelated_sentence_is_not_support() {
+        // the real eval failure (decisions.md 9.5): 2022 is when he left, not the release date
+        let ps = p(&[
+            "HeliosOS 3.2 was released in March 2024.",
+            "HeliosOS runs on every robot. Daniel Reyes was the technology officer until he left in 2022.",
+        ]);
+        let v = verify("HeliosOS 3.2 was released in 2022 [1][2].", &ps, true);
+        assert!(v.refused, "{v:?}");
+        assert!(!verify("HeliosOS 3.2 was released in March 2024 [1].", &ps, true).refused);
+    }
+
+    #[test]
+    fn the_question_supplies_the_subject_of_a_short_answer() {
+        let ps = p(&[
+            "Sentences are packed into pieces. Each new chunk repeats up to 150 characters. The overlap helps recall.",
+        ]);
+        let q = "What is the chunk overlap in characters?";
+        assert!(!super::verify(q, "The overlap is 150 characters [1].", &ps, true).refused);
+        // but it does not rescue a number from an unrelated fact
+        let ps = p(&["HeliosOS 3.2 is the current version. Daniel Reyes left in 2022."]);
+        assert!(
+            super::verify("When was HeliosOS 3.2 released?", "HeliosOS 3.2 was released in 2022 [1].", &ps, true)
+                .refused
+        );
+    }
+
+    #[test]
+    fn a_shared_unit_does_not_anchor_a_number() {
+        let ps = p(&["The Atlas warranty covers all parts. The office lease runs for 36 months."]);
+        assert!(verify("The Atlas warranty is 36 months [1].", &ps, true).refused);
+    }
+
+    #[test]
+    fn pronoun_sentences_inherit_their_subject() {
+        let ps = p(&["The Eiffel Tower stands in Paris. It dates from 1889."]);
+        assert!(!verify("The Eiffel Tower in Paris was built in 1889 [1].", &ps, true).refused);
     }
 
     #[test]

@@ -1,0 +1,327 @@
+{
+ "name": "40-page PDF guide",
+ "documents": [],
+ "questions": [
+  {
+   "id": "g01",
+   "category": "single_fact",
+   "question": "What is the maximum size of a chunk in characters?",
+   "answerable": true,
+   "page": 10,
+   "gold_phrases": [
+    "chunks of at most 800 chars"
+   ],
+   "answer_keywords": [
+    "800"
+   ],
+   "reference": "800 characters"
+  },
+  {
+   "id": "g02",
+   "category": "single_fact",
+   "question": "Which HotpotQA paragraph made llama3.2 loop forever?",
+   "answerable": true,
+   "page": 11,
+   "gold_phrases": [
+    "1st Virginia Regiment"
+   ],
+   "answer_keywords": [
+    "Virginia Regiment"
+   ],
+   "reference": "The paragraph 1st Virginia Regiment"
+  },
+  {
+   "id": "g03",
+   "category": "single_fact",
+   "question": "How similar are the name embeddings of Helios and HeliosOS?",
+   "answerable": true,
+   "page": 11,
+   "gold_phrases": [
+    "HeliosOS 0.913"
+   ],
+   "answer_keywords": [
+    "0.913"
+   ],
+   "reference": "0.913"
+  },
+  {
+   "id": "g04",
+   "category": "single_fact",
+   "question": "What status code did deleting an unknown id return before the bug was fixed?",
+   "answerable": true,
+   "page": 12,
+   "gold_phrases": [
+    "Deleting an unknown id returned 204"
+   ],
+   "answer_keywords": [
+    "204"
+   ],
+   "reference": "204"
+  },
+  {
+   "id": "g05",
+   "category": "single_fact",
+   "question": "Which paper does the RRF constant k come from?",
+   "answerable": true,
+   "page": 13,
+   "gold_phrases": [
+    "original RRF paper Cormack et al., 2009"
+   ],
+   "answer_keywords": [
+    "Cormack"
+   ],
+   "reference": "The original RRF paper, Cormack et al., 2009"
+  },
+  {
+   "id": "g06",
+   "category": "single_fact",
+   "question": "What weight does a chunk get when it mentions an entity related to one a seed mentions?",
+   "answerable": true,
+   "page": 13,
+   "gold_phrases": [
+    "weight 0.5, the multi-hop step"
+   ],
+   "answer_keywords": [
+    "0.5"
+   ],
+   "reference": "0.5"
+  },
+  {
+   "id": "g07",
+   "category": "single_fact",
+   "question": "What share of a sentence's content words must appear in the cited passages?",
+   "answerable": true,
+   "page": 17,
+   "gold_phrases": [
+    "at least 50% of its content words"
+   ],
+   "answer_keywords": [
+    "50"
+   ],
+   "reference": "At least 50%"
+  },
+  {
+   "id": "g08",
+   "category": "single_fact",
+   "question": "How much memory do the weights of llama3.2 3B need in FP16?",
+   "answerable": true,
+   "page": 20,
+   "gold_phrases": [
+    "needs 6.5 GB for weights alone"
+   ],
+   "answer_keywords": [
+    "6.5"
+   ],
+   "reference": "6.5 GB"
+  },
+  {
+   "id": "g09",
+   "category": "single_fact",
+   "question": "Which Rust version does the Dockerfile pin?",
+   "answerable": true,
+   "page": 24,
+   "gold_phrases": [
+    "Dockerfile pins rust:1.90"
+   ],
+   "answer_keywords": [
+    "1.90"
+   ],
+   "reference": "Rust 1.90"
+  },
+  {
+   "id": "g10",
+   "category": "single_fact",
+   "question": "Which uid does the container's unprivileged user have?",
+   "answerable": true,
+   "page": 26,
+   "gold_phrases": [
+    "uid 10001"
+   ],
+   "answer_keywords": [
+    "10001"
+   ],
+   "reference": "10001"
+  },
+  {
+   "id": "g11",
+   "category": "paraphrase",
+   "question": "What happens at startup if the embedding model produces a different vector size?",
+   "answerable": true,
+   "page": 12,
+   "gold_phrases": [
+    "the server refuses to start"
+   ],
+   "answer_keywords": [
+    "refuse|refuses|stops|not start"
+   ],
+   "reference": "The server refuses to start and says to drop the index and re-ingest"
+  },
+  {
+   "id": "g12",
+   "category": "paraphrase",
+   "question": "What does a caller receive if their request waits too long for a free slot?",
+   "answerable": true,
+   "page": 23,
+   "gold_phrases": [
+    "after which they get 504"
+   ],
+   "answer_keywords": [
+    "504"
+   ],
+   "reference": "A 504 error"
+  },
+  {
+   "id": "g13",
+   "category": "paraphrase",
+   "question": "How does the key comparison avoid leaking information through timing?",
+   "answerable": true,
+   "page": 25,
+   "gold_phrases": [
+    "I XOR every byte pair"
+   ],
+   "answer_keywords": [
+    "XOR"
+   ],
+   "reference": "It XORs every byte pair and ORs the results, so time does not depend on where they differ"
+  },
+  {
+   "id": "g14",
+   "category": "paraphrase",
+   "question": "Why are integration tests skipped by default?",
+   "answerable": true,
+   "page": 27,
+   "gold_phrases": [
+    "They wipe the database"
+   ],
+   "answer_keywords": [
+    "wipe|wipes|wiped"
+   ],
+   "reference": "Because they wipe the database"
+  },
+  {
+   "id": "g15",
+   "category": "paraphrase",
+   "question": "Why isn't the cross-encoder run inside the binary?",
+   "answerable": true,
+   "page": 16,
+   "gold_phrases": [
+    "ONNX Runtime or libtorch"
+   ],
+   "answer_keywords": [
+    "ONNX|libtorch"
+   ],
+   "reference": "It would pull in large native dependencies (ONNX Runtime or libtorch) and a painful Windows build"
+  },
+  {
+   "id": "g16",
+   "category": "paraphrase",
+   "question": "Which errors are never retried by the model client?",
+   "answerable": true,
+   "page": 19,
+   "gold_phrases": [
+    "Other 4xx fail immediately"
+   ],
+   "answer_keywords": [
+    "4xx|404"
+   ],
+   "reference": "Other 4xx errors, such as 404 model not found"
+  },
+  {
+   "id": "g17",
+   "category": "multi_fact",
+   "question": "By how much does LLM re-ranking raise the p50 latency on the hand-written set?",
+   "answerable": true,
+   "page": 15,
+   "gold_phrases": [
+    "p50 went from 1567 ms to 3621 ms"
+   ],
+   "answer_keywords": [
+    "1567",
+    "3621"
+   ],
+   "reference": "From 1567 ms to 3621 ms"
+  },
+  {
+   "id": "g18",
+   "category": "multi_fact",
+   "question": "How long do Neo4j writes and extraction take per document?",
+   "answerable": true,
+   "page": 12,
+   "gold_phrases": [
+    "0.39 s per document versus 17.2 s for extraction"
+   ],
+   "answer_keywords": [
+    "0.39",
+    "17.2"
+   ],
+   "reference": "0.39 s for Neo4j writes and 17.2 s for extraction"
+  },
+  {
+   "id": "g19",
+   "category": "multi_fact",
+   "question": "What are the request body size limit and the question length limit?",
+   "answerable": true,
+   "page": 25,
+   "gold_phrases": [
+    "5 MB body limit, 2,000-character question limit"
+   ],
+   "answer_keywords": [
+    "5",
+    "2000"
+   ],
+   "reference": "5 MB and 2,000 characters"
+  },
+  {
+   "id": "g20",
+   "category": "multi_fact",
+   "question": "How long do retrieval, graph expansion and query embedding take on the hand-written set?",
+   "answerable": true,
+   "page": 14,
+   "gold_phrases": [
+    "retrieve 22 ms, graph expand 17 ms, query embedding 107 ms"
+   ],
+   "answer_keywords": [
+    "22",
+    "17",
+    "107"
+   ],
+   "reference": "22 ms, 17 ms and 107 ms"
+  },
+  {
+   "id": "g21",
+   "category": "unanswerable",
+   "question": "What does the hosted version cost per month?",
+   "answerable": false
+  },
+  {
+   "id": "g22",
+   "category": "unanswerable",
+   "question": "Who is the product manager of the project?",
+   "answerable": false
+  },
+  {
+   "id": "g23",
+   "category": "unanswerable",
+   "question": "How many GitHub stars does the project have?",
+   "answerable": false
+  },
+  {
+   "id": "g24",
+   "category": "unanswerable",
+   "question": "What accuracy did the system reach on the MuSiQue benchmark?",
+   "answerable": false
+  },
+  {
+   "id": "g25",
+   "category": "unanswerable",
+   "question": "Which AWS region is the service deployed in?",
+   "answerable": false
+  },
+  {
+   "id": "g26",
+   "category": "unanswerable",
+   "question": "What is the p95 latency with GPT-4 as the answering model?",
+   "answerable": false
+  }
+ ]
+}

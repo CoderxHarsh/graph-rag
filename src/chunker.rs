@@ -9,7 +9,12 @@
 pub struct Chunk {
     pub index: usize,
     pub text: String,
+    /// first and last page the text comes from (1-based), for paged documents
+    pub pages: Option<(usize, usize)>,
 }
+
+/// Marks a page start while paged text is split. A private-use character, which `pdf` removes from its input.
+const PAGE_BREAK: char = '\u{e000}';
 
 /// Words after which a period does not end a sentence.
 const ABBREVIATIONS: &[&str] = &[
@@ -24,7 +29,7 @@ fn ends_with_abbreviation(cur: &str) -> bool {
     ABBREVIATIONS.contains(&w.as_str()) || (word.chars().count() == 1 && word.chars().all(char::is_uppercase))
 }
 
-fn split_sentences(text: &str) -> Vec<String> {
+pub(crate) fn split_sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for para in text.split("\n\n") {
         let chars: Vec<char> = para.trim().chars().collect();
@@ -69,28 +74,62 @@ fn split_long(sentence: &str, size: usize) -> Vec<String> {
 }
 
 pub fn chunk_text(text: &str, size: usize, overlap: usize) -> Vec<Chunk> {
+    let mut chunks = chunk_pages(&[text], size, overlap);
+    for c in &mut chunks {
+        c.pages = None;
+    }
+    chunks
+}
+
+/// Chunk a paged document as one text, so facts that run over a page end stay together,
+/// while keeping track of the pages each chunk comes from.
+pub fn chunk_pages<S: AsRef<str>>(pages: &[S], size: usize, overlap: usize) -> Vec<Chunk> {
+    let text = pages.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(&format!(" {PAGE_BREAK} "));
+    let mut page = 1;
     let size = size.max(50);
     let overlap = overlap.min(size / 2);
 
-    let sentences: Vec<String> = split_sentences(text)
+    let sentences = split_sentences(&text)
         .into_iter()
         .flat_map(|s| if s.chars().count() > size { split_long(&s, size) } else { vec![s] })
-        .collect();
+        .filter_map(|s| {
+            if !s.contains(PAGE_BREAK) {
+                return Some((s, page, page));
+            }
+            let start = page
+                + s.chars().take_while(|c| *c == PAGE_BREAK || c.is_whitespace()).filter(|c| *c == PAGE_BREAK).count();
+            page += s.matches(PAGE_BREAK).count();
+            let text = s.replace(PAGE_BREAK, " ").split_whitespace().collect::<Vec<_>>().join(" ");
+            // the sentence ends before any trailing page breaks
+            let end = page
+                - s.chars()
+                    .rev()
+                    .take_while(|c| *c == PAGE_BREAK || c.is_whitespace())
+                    .filter(|c| *c == PAGE_BREAK)
+                    .count();
+            (!text.is_empty()).then_some((text, start, end))
+        });
+
+    let chunk = |index: usize, window: &[(String, usize, usize)]| Chunk {
+        index,
+        text: window.iter().map(|(s, ..)| s.as_str()).collect::<Vec<_>>().join(" "),
+        pages: window.first().zip(window.last()).map(|(a, b)| (a.1, b.2)),
+    };
 
     let mut chunks: Vec<Chunk> = Vec::new();
-    let mut window: Vec<String> = Vec::new();
+    let mut window: Vec<(String, usize, usize)> = Vec::new();
     let mut len = 0usize;
     // sentences at the front of `window` that are only carried-over overlap
     let mut carried = 0usize;
 
     for s in sentences {
-        let sl = s.chars().count();
+        let sl = s.0.chars().count();
         if !window.is_empty() && len + 1 + sl > size {
-            chunks.push(Chunk { index: chunks.len(), text: window.join(" ") });
-            let mut keep: Vec<String> = Vec::new();
+            chunks.push(chunk(chunks.len(), &window));
+            let mut keep: Vec<(String, usize, usize)> = Vec::new();
             let mut kept = 0;
             for prev in window.iter().rev() {
-                let pl = prev.chars().count();
+                let pl = prev.0.chars().count();
                 if kept + pl > overlap || kept + pl + 1 + sl > size {
                     break;
                 }
@@ -106,7 +145,7 @@ pub fn chunk_text(text: &str, size: usize, overlap: usize) -> Vec<Chunk> {
         window.push(s);
     }
     if window.len() > carried {
-        chunks.push(Chunk { index: chunks.len(), text: window.join(" ") });
+        chunks.push(chunk(chunks.len(), &window));
     }
     chunks
 }
@@ -142,6 +181,26 @@ mod tests {
         for i in 1..=30 {
             assert!(chunks.iter().any(|c| c.text.contains(&format!("number {i}."))));
         }
+    }
+
+    #[test]
+    fn paged_chunks_know_their_pages() {
+        let pages = [
+            "First page fact one. A sentence that runs",
+            "over the page end. Second page fact.",
+            "",
+            "Fourth page fact.",
+        ];
+        let one = chunk_pages(&pages, 500, 0);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].pages, Some((1, 4)));
+        assert!(one[0].text.contains("A sentence that runs over the page end."), "{}", one[0].text);
+
+        let small = chunk_pages(&pages, 50, 0);
+        let find = |t: &str| small.iter().find(|c| c.text.contains(t)).unwrap().pages;
+        assert_eq!(find("runs over the page end."), Some((1, 2)));
+        assert_eq!(find("Fourth page fact."), Some((2, 4)), "{small:?}");
+        assert_eq!(chunk_text("Plain text.", 200, 0)[0].pages, None);
     }
 
     #[test]

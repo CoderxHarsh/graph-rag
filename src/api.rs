@@ -9,6 +9,7 @@
 //! | GET    | /stats             | node counts                                          |
 //! | GET    | /documents         | list documents                                       |
 //! | POST   | /documents         | ingest `{title, text}` (alias: POST /ingest)         |
+//! | POST   | /documents/pdf     | ingest a PDF (multipart: `file`, optional `title`)   |
 //! | DELETE | /documents/{id}    | delete a document and its graph                      |
 //! | POST   | /query             | answer `{question, ...options}`                      |
 //! | POST   | /query/stream      | same, as Server-Sent Events                          |
@@ -16,11 +17,12 @@
 
 use crate::{
     error::AppError,
+    pdf,
     rag::{Answer, DebugCandidate, IngestResult, QueryOptions, Rag, StreamEvent},
 };
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, MatchedPath, Path, Request, State},
+    extract::{DefaultBodyLimit, MatchedPath, Multipart, Path, Request, State},
     http::{HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response, Sse, sse::Event},
@@ -64,6 +66,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/stats", get(stats))
         .route("/documents", get(list_documents).post(ingest))
         .route("/ingest", post(ingest))
+        .route("/documents/pdf", post(ingest_pdf).layer(DefaultBodyLimit::max(cfg.max_pdf_bytes)))
         .route("/documents/{id}", delete(delete_document))
         .route("/query", post(query))
         .route("/query/stream", post(query_stream))
@@ -156,6 +159,50 @@ async fn ingest(State(st): St, Json(req): Json<IngestReq>) -> Result<Json<Ingest
     }
     let secs = st.rag.cfg.ingest_timeout_secs;
     let r = with_timeout(secs, async { Ok(st.rag.ingest(req.title.trim(), &req.text).await?) }).await?;
+    Ok(Json(r))
+}
+
+async fn ingest_pdf(State(st): St, mut form: Multipart) -> Result<Json<IngestResult>, AppError> {
+    let bad = |m: &str| AppError::BadRequest(m.into());
+    let (mut title, mut file_name, mut bytes) = (String::new(), String::new(), None);
+    // body_text() keeps "too large" apart from a malformed form
+    while let Some(field) = form.next_field().await.map_err(|e| AppError::BadRequest(e.body_text()))? {
+        match field.name() {
+            Some("title") => title = field.text().await.map_err(|e| AppError::BadRequest(e.body_text()))?,
+            Some("file") => {
+                file_name = field.file_name().unwrap_or_default().to_string();
+                bytes = Some(field.bytes().await.map_err(|e| AppError::BadRequest(e.body_text()))?);
+            }
+            _ => {}
+        }
+    }
+    let bytes = bytes.ok_or_else(|| bad("missing form field: file"))?;
+    if title.trim().is_empty() {
+        title = file_name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
+    }
+    if title.trim().is_empty() {
+        return Err(bad("title must not be empty"));
+    }
+    let secs = st.rag.cfg.ingest_timeout_secs;
+    let r = with_timeout(secs, async {
+        // parsing is CPU-bound, and the parser can panic on malformed files (a JoinError here)
+        let pages = match tokio::task::spawn_blocking(move || pdf::extract_pages(&bytes)).await {
+            Ok(Ok(pages)) => pages,
+            Ok(Err(e)) => {
+                tracing::warn!("pdf extraction failed: {e:#}");
+                return Err(bad("could not read the PDF (damaged, encrypted or not a PDF)"));
+            }
+            Err(e) => {
+                tracing::warn!("pdf parser crashed: {e}");
+                return Err(bad("could not read the PDF (damaged, encrypted or not a PDF)"));
+            }
+        };
+        if pages.iter().all(|p| p.trim().is_empty()) {
+            return Err(bad("the PDF has no text layer (scanned images need OCR first)"));
+        }
+        Ok(st.rag.ingest_pages(title.trim(), &pages).await?)
+    })
+    .await?;
     Ok(Json(r))
 }
 
