@@ -202,3 +202,13 @@ src/
 static/index.html       demo UI
 tests/integration.rs    end-to-end tests (real Neo4j, fake model server)
 ```
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening one, run what CI runs: `cargo fmt --check`,
+`cargo clippy --all-targets -- -D warnings` and `cargo test`.
+
+## License
+
+Code: [MIT](LICENSE). `eval/hotpot_dataset.json` is derived from [HotpotQA](https://hotpotqa.github.io/)
+and stays under CC BY-SA 4.0.
