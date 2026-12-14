@@ -76,19 +76,20 @@ add one component at a time; the last row is the default with claim verification
 
 | Configuration | Overall | Multi-hop | Recall | MRR | False refusal | Hallucination | p50 / p95 ms |
 |---|---|---|---|---|---|---|---|
-| Vector only | 96.6% | 3/4 | 0.976 | 0.917 | 0% | 0% | 1868 / 3050 |
-| + full-text (RRF) | 96.6% | 3/4 | 0.976 | 0.893 | 0% | 0% | 1779 / 3014 |
-| + graph expansion | 96.6% | 3/4 | 0.976 | 0.893 | 0% | 0% | 1899 / 2722 |
-| **+ hybrid re-rank (default)** | **100%** | **4/4** | 0.976 | 0.944 | 0% | 0% | 1567 / 2159 |
-| + LLM re-rank | 100% | 4/4 | 0.976 | 0.944 | 0% | 0% | 3621 / 5101 |
-| Default, verification off | 100% | 4/4 | 0.976 | 0.944 | 0% | 0% | 1928 / 2980 |
+| Vector only | 96.6% | 3/4 | 0.976 | 0.917 | 0% | 0% | 505 / 1116 |
+| + full-text (RRF) | 96.6% | 3/4 | 0.976 | 0.890 | 0% | 0% | 503 / 1030 |
+| + graph expansion | 96.6% | 3/4 | 0.976 | 0.890 | 0% | 0% | 496 / 840 |
+| **+ hybrid re-rank (default)** | **100%** | **4/4** | 0.976 | 0.944 | 0% | 0% | 476 / 893 |
+| + LLM re-rank | 100% | 4/4 | 0.976 | 0.944 | 0% | 0% | 1105 / 1372 |
+| Default, verification off | 100% | 4/4 | 0.976 | 0.944 | 0% | 0% | 467 / 915 |
 
 What this does and doesn't show:
 
 - The rows differ by a single question, so this set can't rank the components.
 - Graph expansion and claim verification changed no outcome here. With only 14 chunks and 5 retrieved,
   plain vector search already finds almost everything.
-- LLM re-ranking roughly doubled latency for no gain, so it is off by default.
+- The LLM re-rank row is not a real test of LLM re-ranking: the 3B model returned unusable scores for all 29
+  questions, so the hybrid order was kept. It only added latency, and it is off by default.
 
 ### 40-page PDF
 
@@ -97,28 +98,39 @@ One 40-page technical PDF uploaded through `POST /documents/pdf` (128 chunks), 2
 
 | Configuration | Overall | Recall | MRR | Answer correct (keywords / judge) | False refusal | Hallucination | p50 / p95 ms |
 |---|---|---|---|---|---|---|---|
-| Vector only | 80.8% | 0.800 | 0.735 | 75% / 90% | 1/20 | 0/6 | 1002 / 1840 |
-| + full-text (RRF) | 88.5% | 0.900 | 0.802 | 85% / 95% | 1/20 | 0/6 | 972 / 2101 |
-| + graph expansion | 88.5% | 0.900 | 0.802 | 85% / 95% | 1/20 | 0/6 | 726 / 995 |
-| **+ hybrid re-rank (default)** | **88.5%** | 0.900 | 0.900 | 85% / 95% | 1/20 | 0/6 | 895 / 1464 |
-| + LLM re-rank | 88.5% | 0.900 | 0.875 | 85% / 95% | 1/20 | 0/6 | 1911 / 2543 |
-| Default, verification off | 84.6% | 0.900 | 0.900 | 80% / 90% | 2/20 | 0/6 | 732 / 1048 |
+| Vector only | 84.6% | 0.800 | 0.735 | 80% / 85% | 2/20 | 0/6 | 1091 / 1431 |
+| + full-text (RRF) | 84.6% | 0.900 | 0.802 | 80% / 90% | 2/20 | 0/6 | 962 / 1541 |
+| + graph expansion | 84.6% | 0.900 | 0.802 | 80% / 90% | 2/20 | 0/6 | 653 / 1191 |
+| **+ hybrid re-rank (default)** | **88.5%** | 0.900 | 0.900 | 85% / 90% | 1/20 | 0/6 | 841 / 1148 |
+| + LLM re-rank | 88.5% | 0.900 | 0.875 | 85% / 90% | 1/20 | 0/6 | 1837 / 2268 |
+| Default, verification off | 88.5% | 0.900 | 0.900 | 85% / 90% | 1/20 | 0/6 | 755 / 993 |
 
 "Hallucination" counts only unanswerable questions that got an answer.
 
-- Full-text search found evidence for two questions that vector search missed. Hybrid re-ranking moved the
-  right passage higher (MRR 0.802 to 0.900) without changing the score. Graph expansion changed nothing.
-- All 19 questions the default answered cite a passage whose page range includes the expected page.
+- Full-text search found evidence for two questions that vector search missed, and hybrid re-ranking moved the
+  right passage higher (MRR 0.802 to 0.900). The overall scores differ by one question, which is within noise.
+- Graph expansion changed nothing, even with graph data for every chunk. These questions are mostly answered
+  by one passage, so they don't test multi-hop retrieval.
 - The three failures of the default:
   - One question was refused because its passage wasn't retrieved.
   - One answer is right but misses the expected keywords.
   - One answer is **wrong and got through**: the model explained a constant-time comparison with an invented
-    "binary search". Most of its words are in the cited passage, so the lexical verifier kept it, and the
-    LLM judge also marked it correct.
-- Ingestion took 18 minutes, 17 of them entity extraction. For 28 of 128 chunks the extraction output hit
-  the 1,024-token limit and was discarded, so those chunks are searchable but have no graph data. Graph
-  expansion was therefore tested on an incomplete graph.
-- LLM re-ranking returned unusable output 17 times and fell back to the hybrid score.
+    "binary search". Most of its words are in the cited passage, so the lexical verifier kept it.
+- LLM re-ranking returned unusable output for 18 of 26 questions and fell back to the hybrid score.
+
+**A bug this PDF exposed.** In the first run, the model got stuck repeating the same items for 28 of 128 chunks
+until it hit the token limit, and those chunks lost their graph data. Extraction now sends a JSON schema that
+caps the list lengths, and cut-off output keeps its complete items
+([decisions.md](decisions.md) 3.11).
+
+| | Before | After |
+|---|---|---|
+| Chunks without graph data because of cut-off output | 28 of 128 | **0** |
+| Entities / relations stored | 779 / 817 | **957 / 1,095** |
+| Ingestion time | 18.0 min | **12.7 min** |
+| Accuracy of the default | 88.5% | 88.5% |
+
+The fix made ingestion complete and faster. It did not improve the answers on these questions.
 
 The PDF itself is not published, so this run can't be reproduced from the repo. The questions and every
 answer are in [eval/](eval/).
@@ -195,7 +207,7 @@ with a message naming the variable. The most important ones:
 
 ## Engineering
 
-- **Tests:** 59 unit tests (chunking, PDF cleaning, fusion, re-ranking, verification, entity rules, config,
+- **Tests:** 61 unit tests (chunking, PDF cleaning, fusion, re-ranking, verification, entity rules, config,
   metrics). Integration tests run the real pipeline against Neo4j with a fake in-process model server,
   so they're deterministic and need no GPU:
   `NEO4J_TEST_URI=127.0.0.1:7687 cargo test --test integration`. The integration tests **wipe** that
@@ -218,7 +230,9 @@ with a message naming the variable. The most important ones:
   `VERIFY_MODE=llm` adds a model check ([decisions.md](decisions.md) 9.5).
 - The lexical verifier checks word overlap, so an invented detail inside an otherwise supported sentence
   can pass (seen once in the [PDF test](#40-page-pdf)).
-- Dense chunks can exceed the extraction token limit and then get no graph data.
+- Extraction keeps at most 20 entities and 20 relations per chunk, so very dense chunks lose some. The cap is
+  enforced on Ollama only; other servers rely on recovering cut-off output.
+- LLM re-ranking is unreliable with a 3B model, whose output is often unusable.
 - PDFs: only the text layer is read. Scanned pages are skipped (no OCR), tables become plain lines, and
   glyphs a font doesn't map to Unicode are lost.
 - Entity resolution is rule-based (type + name patterns). It doesn't resolve pronouns or

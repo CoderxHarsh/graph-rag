@@ -16,8 +16,8 @@
 //! Across documents single-token person names never merge (first names are not identities).
 
 use crate::rerank::cosine;
-use serde_json::Value;
-use std::collections::HashMap;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 
 pub const TYPES: &[&str] = &["PERSON", "ORGANIZATION", "PRODUCT", "PLACE", "TECHNOLOGY", "EVENT", "CONCEPT", "OTHER"];
 
@@ -59,11 +59,70 @@ fn norm_type(t: &str) -> String {
     if TYPES.contains(&t) { t.to_string() } else { "OTHER".to_string() }
 }
 
-/// Parse the extractor's JSON. Entities may be strings or `{name, type}` objects.
+/// Most entities and relations asked for per chunk. Small models sometimes repeat the same items until
+/// the token limit; a server that enforces the schema ends the list here instead (decisions.md 3.11).
+const MAX_ITEMS: usize = 20;
+
+/// JSON schema of the extractor's reply.
+pub fn extraction_schema() -> Value {
+    let text = json!({ "type": "string" });
+    json!({
+        "type": "object",
+        "properties": {
+            "entities": { "type": "array", "maxItems": MAX_ITEMS, "items": {
+                "type": "object",
+                "properties": { "name": text, "type": { "type": "string", "enum": TYPES } },
+                "required": ["name", "type"],
+            }},
+            "relations": { "type": "array", "maxItems": MAX_ITEMS, "items": {
+                "type": "object",
+                "properties": { "source": text, "relation": text, "target": text },
+                "required": ["source", "relation", "target"],
+            }},
+        },
+        "required": ["entities", "relations"],
+    })
+}
+
+/// Close JSON that was cut off mid-output: keep everything up to the last complete object or array.
+fn close_truncated(raw: &str) -> Option<String> {
+    let mut open: Vec<char> = Vec::new();
+    let mut best = None;
+    let (mut in_string, mut escaped) = (false, false);
+    for (i, c) in raw.char_indices() {
+        if in_string {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '{' => open.push('}'),
+            '[' => open.push(']'),
+            '}' | ']' => {
+                if open.pop() != Some(c) {
+                    return None;
+                }
+                best = Some((i + 1, open.clone()));
+            }
+            _ => {}
+        }
+    }
+    let (end, open) = best?;
+    Some(raw[..end].chars().chain(open.into_iter().rev()).collect())
+}
+
+/// Parse the extractor's JSON. Entities may be strings or `{name, type}` objects. Cut-off output
+/// keeps its complete items, and repeated items count once.
 /// Anything not literally present in `source` is dropped (model inventions), and
 /// relation endpoints are added as entities so they get MENTIONS edges.
 pub fn parse_extraction(raw: &str, source: &str) -> Extraction {
-    let Ok(v) = serde_json::from_str::<Value>(raw) else {
+    let parsed = serde_json::from_str::<Value>(raw).ok();
+    let Some(v) = parsed.or_else(|| serde_json::from_str(&close_truncated(raw)?).ok()) else {
         return Extraction::default();
     };
     let lower = source.to_lowercase();
@@ -90,6 +149,7 @@ pub fn parse_extraction(raw: &str, source: &str) -> Extraction {
             _ => {}
         }
     }
+    let mut seen = HashSet::new();
     let relations: Vec<(String, String, String)> = v["relations"]
         .as_array()
         .into_iter()
@@ -99,6 +159,7 @@ pub fn parse_extraction(raw: &str, source: &str) -> Extraction {
             let ok = in_text(s) && in_text(t) && !rel.trim().is_empty() && norm_entity(s) != norm_entity(t);
             ok.then(|| (s.trim().to_string(), rel.trim().to_lowercase(), t.trim().to_string()))
         })
+        .filter(|r| seen.insert(r.clone()))
         .collect();
     for (s, _, t) in &relations {
         add(s, "OTHER");
@@ -237,6 +298,29 @@ mod tests {
     #[test]
     fn extraction_survives_garbage() {
         assert_eq!(parse_extraction("not json", "text"), Extraction::default());
+        assert_eq!(parse_extraction("{]", "text"), Extraction::default());
+        assert_eq!(parse_extraction("{\"entities\": [{\"name\": \"te", "text"), Extraction::default());
+    }
+
+    #[test]
+    fn schema_keeps_the_field_order_of_the_prompt() {
+        let s = extraction_schema()["properties"]["relations"]["items"]["properties"].to_string();
+        let pos = |k: &str| s.find(&format!("\"{k}\":")).unwrap();
+        assert!(pos("source") < pos("relation") && pos("relation") < pos("target"));
+    }
+
+    #[test]
+    fn cut_off_extraction_keeps_complete_items_once() {
+        let raw = r#"{"entities": [{"name": "ROS", "type": "TECHNOLOGY"}, {"name": "a \"}] b", "type": "OTHER"}],
+                     "relations": [{"source": "ROS", "relation": "runs on", "target": "Linux"},
+                                   {"source": "ROS", "relation": "runs on", "target": "Linux"},
+                                   {"source": "ROS", "relation": "runs on", "tar"#;
+        let ex = parse_extraction(raw, "ROS runs on Linux.");
+        assert_eq!(ex.relations, vec![("ROS".into(), "runs on".into(), "Linux".into())]);
+        assert_eq!(ex.entities.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), vec!["ROS", "Linux"]);
+
+        let in_entities = r#"{"entities": [{"name": "ROS", "type": "TECHNOLOGY"}, {"name": "Lin"#;
+        assert_eq!(parse_extraction(in_entities, "ROS runs on Linux.").entities.len(), 1);
     }
 
     fn le(key: &str, kind: &str, emb: Vec<f64>) -> LocalEntity {

@@ -16,7 +16,8 @@ neo4rs = "0.8.0"
 pdf-extract = "0.12.1"
 reqwest = { version = "0.13.5", features = ["json", "stream"] }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.152"
+# preserve_order: the extraction schema's key order is the order the model writes the fields in
+serde_json = { version = "1.0.152", features = ["preserve_order"] }
 sha2 = "0.11.1"
 thiserror = "2.0.21"
 tokio = { version = "1.53.2", features = ["full"] }

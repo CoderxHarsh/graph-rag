@@ -282,14 +282,38 @@ was no." is a real sentence ending and more common than "No. 5".
 handle tables, headings and scans better, but add a Python service, and some need large models. They fit
 as an optional external service, like the cross-encoder (2.7).
 **Limitation:** no OCR, tables lose their structure, and private-use glyphs are dropped.
-**Measured on a 40-page PDF** (26 questions, `eval/results_pdf_guide.md`):
+**Measured on a 40-page PDF** (26 questions, first run, before 3.11):
 - 23/26 overall. All 19 answered questions cite a passage whose page range includes the expected page.
 - The PDF set its code font letter by letter ("c h u n k _ i d"), so cleaning now joins such runs.
 - 28 of 128 extraction outputs hit the 1,024-token limit. Cut-off JSON doesn't parse, so those chunks got
-  no entities. Not fixed yet; options are a higher limit, smaller extraction inputs, or keeping the
-  complete items of a cut-off reply.
+  no entities. Fixed in 3.11.
 - One wrong answer (an invented "binary search") passed both the lexical verifier and the LLM judge. Word
   overlap can't catch a single invented detail in a supported sentence (9.5).
+
+### 3.11 Cap list lengths with a JSON schema; recover cut-off output
+**Decision:**
+- On Ollama, extraction sends a JSON schema as `format`, with at most 20 entities and 20 relations.
+- If output is still cut off, the complete items are kept instead of dropping the whole reply.
+- Repeated relations count once.
+
+**Why:** 28 of 128 chunks of the PDF hit the token limit. The raw replies I opened were not long but stuck,
+repeating the same items. A higher limit would only make the loop longer. The schema ends the list, and the
+model moves on to the next field.
+**Measured:** the same 128 chunks, sent directly to llama3.2:
+
+| | JSON mode | Schema |
+|---|---|---|
+| Cut-off replies | 27 | 0 |
+| Distinct entities / relations found in the text | 1,010 / 764 | 1,391 / 1,101 |
+| Output tokens | 63,928 | 52,654 |
+
+A full ingest went from 18.0 to 12.7 minutes. Default accuracy stayed at 23/26 on the PDF and 29/29 on the
+hand-written set, so the gain is completeness and speed, not better answers.
+**Detail:** the model writes fields in the schema's key order, and `serde_json` sorts keys by default, which
+put `relation` before `source`. The `preserve_order` feature keeps the prompt's order.
+**Alternatives considered:** a repeat penalty also punishes names that legitimately repeat in JSON.
+**Trade-off:** chunks with more than 20 entities or relations lose the rest. OpenAI-compatible servers differ
+in schema support, so they get plain JSON mode plus the recovery step.
 
 ---
 

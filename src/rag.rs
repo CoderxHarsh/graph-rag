@@ -332,7 +332,7 @@ impl Rag {
     /// chunk rather than failing the whole ingest.
     async fn extract(&self, title: &str, text: &str) -> Extraction {
         let input = format!("Document: {title}\n\n{text}");
-        match self.llm.chat(EXTRACT_SYSTEM, &input, true).await {
+        match self.llm.chat_schema(EXTRACT_SYSTEM, &input, entity::extraction_schema()).await {
             Ok(raw) => entity::parse_extraction(&raw, &input),
             Err(e) => {
                 metrics::counter!("rag_extraction_failures_total").increment(1);

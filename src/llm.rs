@@ -172,7 +172,20 @@ impl LlmClient {
 
     /// Deterministic (temperature 0) chat. `json_mode` asks the server for valid JSON.
     pub async fn chat(&self, system: &str, user: &str, json_mode: bool) -> Result<String> {
-        let body = self.chat_body(system, user, json_mode, false);
+        self.send_chat(self.chat_body(system, user, json_mode, false)).await
+    }
+
+    /// Chat whose reply should follow a JSON schema. Ollama enforces it while generating. Support in
+    /// OpenAI-compatible servers varies, so they get plain JSON mode.
+    pub async fn chat_schema(&self, system: &str, user: &str, schema: Value) -> Result<String> {
+        let mut body = self.chat_body(system, user, true, false);
+        if self.chat_ep.provider == Provider::Ollama {
+            body["format"] = schema;
+        }
+        self.send_chat(body).await
+    }
+
+    async fn send_chat(&self, body: Value) -> Result<String> {
         let resp: Value = self
             .post(&self.chat_ep, &self.chat_ep.url("/api/chat", "/chat/completions"), &body)
             .await
@@ -187,7 +200,7 @@ impl LlmClient {
         };
         let content = content.context("no content in chat response")?;
         if reason == Some("length") {
-            // usually a repetition loop; the caller gets the truncated text (invalid JSON is handled there)
+            // usually a repetition loop; the caller gets the truncated text (cut-off JSON is handled there)
             metrics::counter!("rag_llm_truncated_total").increment(1);
             tracing::warn!(max_tokens = self.max_tokens, "model output hit the token limit");
         }
