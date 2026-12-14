@@ -1,0 +1,6 @@
+target
+.env
+# raw downloads; the generated eval/hotpot_dataset.json is kept
+eval/data/
+# personal notes
+*.pdf

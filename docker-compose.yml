@@ -1,0 +1,96 @@
+# Full stack: `docker compose up -d` starts Neo4j, Ollama and the app on http://localhost:8080.
+# First run: pull the models into the Ollama container:
+#   docker compose exec ollama ollama pull nomic-embed-text
+#   docker compose exec ollama ollama pull llama3.2
+# Already running Ollama on the host? Start only `neo4j` and `app` and set
+# LLM_URL=http://host.docker.internal:11434 for the app.
+# Optional cross-encoder re-ranker: `docker compose --profile cross up -d`, then RERANK_MODE=cross.
+# Optional vLLM for chat/extraction (needs an NVIDIA GPU): `docker compose --profile vllm up -d` and set
+#   LLM_PROVIDER=openai LLM_URL=http://vllm:8000/v1 CHAT_MODEL=qwen2.5-3b
+#   EMBED_PROVIDER=ollama EMBED_URL=http://ollama:11434   (vLLM serves one model; embeddings stay on Ollama)
+
+services:
+  neo4j:
+    image: neo4j:5.26-community
+    ports:
+      - "7474:7474"   # browser UI
+      - "7687:7687"   # bolt
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-password123}
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p $${NEO4J_AUTH#neo4j/} 'RETURN 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  ollama:
+    image: ollama/ollama:0.12.3
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      OLLAMA_NUM_PARALLEL: "4"   # lets concurrent entity extraction actually run in parallel
+
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    environment:
+      NEO4J_URI: neo4j:7687
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-password123}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      LLM_URL: ${LLM_URL:-http://ollama:11434}
+      EMBED_PROVIDER: ${EMBED_PROVIDER:-ollama}
+      EMBED_URL: ${EMBED_URL:-http://ollama:11434}
+      CHAT_MODEL: ${CHAT_MODEL:-llama3.2}
+      EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+      API_KEY: ${API_KEY:-}
+      RERANK_MODE: ${RERANK_MODE:-hybrid}
+      RERANK_URL: ${RERANK_URL:-http://reranker:80}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  reranker:
+    profiles: ["cross"]
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8
+    command: ["--model-id", "BAAI/bge-reranker-base"]
+    ports:
+      - "8081:80"
+    volumes:
+      - tei_data:/data
+
+  vllm:
+    profiles: ["vllm"]
+    image: vllm/vllm-openai:v0.11.0
+    # 4-bit AWQ so a 3B model plus KV cache fits a 6 GB laptop GPU; raise
+    # --gpu-memory-utilization / --max-model-len on bigger GPUs
+    command: ["--model", "Qwen/Qwen2.5-3B-Instruct-AWQ", "--served-model-name", "qwen2.5-3b",
+              "--max-model-len", "4096", "--gpu-memory-utilization", "0.55"]
+    ports:
+      - "8000:8000"
+    ipc: host
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  neo4j_data:
+  ollama_data:
+  tei_data:
+  hf_cache:

@@ -1,0 +1,83 @@
+{
+  "documents": [
+    {
+      "title": "Helios Robotics Company Overview",
+      "text": "Helios Robotics was founded in 2014 by Maria Okafor and Daniel Reyes in Rotterdam. The company moved its headquarters to Eindhoven in 2019. As of 2024 Helios Robotics employs 340 people. Maria Okafor serves as chief executive officer. Daniel Reyes was the chief technology officer until he left in 2022, and he was succeeded by Priya Nair. The flagship product is Atlas, a warehouse picking robot. The second product is Pixie, a drone for indoor inventory scanning. In 2021 the company raised a Series B round of 48 million euros led by Nordlight Capital."
+    },
+    {
+      "title": "Atlas Robot Technical Specification",
+      "text": "Atlas is a mobile picking robot built by Helios Robotics. Atlas can carry a payload of 25 kg. Its 48 V LiFePO4 battery lasts 6 hours on a single charge. A full recharge on the charging dock takes 90 minutes. Atlas runs HeliosOS 3.2, which is built on ROS 2. Navigation relies on lidar sensors supplied by Vantor. The maximum speed of Atlas is 2.1 m/s. Items are handled by the SoftGrip gripper. Atlas is certified under ISO 10218. A single Atlas unit costs 85,000 euros."
+    },
+    {
+      "title": "Pixie Drone Handbook",
+      "text": "Pixie is an indoor inventory drone from Helios Robotics. Pixie weighs 1.2 kg. Its flight time is 28 minutes per battery. Pixie can read barcodes from up to 6 metres away. The drone must only be flown indoors and its maximum altitude is 12 metres. Pixie also runs HeliosOS 3.2. Firmware updates are delivered over the air every month. The Pixie development team is led by Aisha Karimi and is based in Lisbon."
+    },
+    {
+      "title": "HeliosOS Release Notes",
+      "text": "HeliosOS 3.2 was released in March 2024. It introduced fleet coordination, which lets up to 200 robots share a single map. It also fixed a bug that made Atlas stall on ramps. HeliosOS 3.0, released in 2022, was the first version built on ROS 2 and deprecated the ROS 1 bridge. All updates are signed with Ed25519 keys. The update server is hosted in Frankfurt."
+    },
+    {
+      "title": "Brightmart Case Study",
+      "text": "Brightmart is a grocery retailer based in Poland. In 2023 Brightmart deployed 60 Atlas robots in its Gdansk distribution centre. The pick rate rose from 180 to 410 items per hour per station. The error rate fell from 1.8 percent to 0.4 percent. The rollout was led by Helios solutions engineer Tomasz Wrona. Brightmart expects a payback period of 19 months."
+    },
+    {
+      "title": "Helios Support Policy",
+      "text": "Standard support has a response time of 8 business hours. Premium support responds within 1 hour, around the clock. The warranty is 24 months for Atlas and 12 months for Pixie. The battery warranty covers 3000 charge cycles. Customers have a 30 day return window for unused hardware."
+    }
+  ],
+  "questions": [
+    { "id": "s01", "category": "single_fact", "question": "Who founded Helios Robotics?", "answerable": true,
+      "gold_phrases": ["founded in 2014 by Maria Okafor and Daniel Reyes"], "answer_keywords": ["Okafor", "Reyes"], "reference": "Maria Okafor and Daniel Reyes" },
+    { "id": "s02", "category": "single_fact", "question": "Where is Helios Robotics headquartered?", "answerable": true,
+      "gold_phrases": ["headquarters to Eindhoven"], "answer_keywords": ["Eindhoven"], "reference": "Eindhoven" },
+    { "id": "s03", "category": "single_fact", "question": "How many employees does Helios Robotics have?", "answerable": true,
+      "gold_phrases": ["employs 340 people"], "answer_keywords": ["340"], "reference": "340 people" },
+    { "id": "s04", "category": "single_fact", "question": "How much payload can Atlas carry?", "answerable": true,
+      "gold_phrases": ["payload of 25 kg"], "answer_keywords": ["25"], "reference": "25 kg" },
+    { "id": "s05", "category": "single_fact", "question": "How long does the Atlas battery last on one charge?", "answerable": true,
+      "gold_phrases": ["lasts 6 hours"], "answer_keywords": ["6|six"], "reference": "6 hours" },
+    { "id": "s06", "category": "single_fact", "question": "What is the flight time of Pixie?", "answerable": true,
+      "gold_phrases": ["flight time is 28 minutes"], "answer_keywords": ["28"], "reference": "28 minutes" },
+    { "id": "s07", "category": "single_fact", "question": "Which firm led the Series B round?", "answerable": true,
+      "gold_phrases": ["led by Nordlight Capital"], "answer_keywords": ["Nordlight"], "reference": "Nordlight Capital" },
+    { "id": "s08", "category": "single_fact", "question": "Where is the HeliosOS update server hosted?", "answerable": true,
+      "gold_phrases": ["hosted in Frankfurt"], "answer_keywords": ["Frankfurt"], "reference": "Frankfurt" },
+    { "id": "s09", "category": "single_fact", "question": "What payback period does Brightmart expect?", "answerable": true,
+      "gold_phrases": ["payback period of 19 months"], "answer_keywords": ["19"], "reference": "19 months" },
+    { "id": "s10", "category": "single_fact", "question": "How long is the warranty for Pixie?", "answerable": true,
+      "gold_phrases": ["12 months for Pixie"], "answer_keywords": ["12"], "reference": "12 months" },
+    { "id": "s11", "category": "single_fact", "question": "Who supplies the lidar sensors used by Atlas?", "answerable": true,
+      "gold_phrases": ["supplied by Vantor"], "answer_keywords": ["Vantor"], "reference": "Vantor" },
+    { "id": "s12", "category": "single_fact", "question": "How heavy is the Pixie drone?", "answerable": true,
+      "gold_phrases": ["weighs 1.2 kg"], "answer_keywords": ["1.2"], "reference": "1.2 kg" },
+
+    { "id": "p01", "category": "paraphrase", "question": "Which person is in charge as the top executive of the company that builds Atlas?", "answerable": true,
+      "gold_phrases": ["Maria Okafor serves as chief executive officer"], "answer_keywords": ["Okafor"], "reference": "Maria Okafor" },
+    { "id": "p02", "category": "paraphrase", "question": "How much time does it take to fully recharge the Helios warehouse picking robot?", "answerable": true,
+      "gold_phrases": ["full recharge on the charging dock takes 90 minutes"], "answer_keywords": ["90"], "reference": "90 minutes" },
+    { "id": "p03", "category": "paraphrase", "question": "Who replaced the technology chief who departed in 2022?", "answerable": true,
+      "gold_phrases": ["succeeded by Priya Nair"], "answer_keywords": ["Priya Nair"], "reference": "Priya Nair" },
+    { "id": "p04", "category": "paraphrase", "question": "By how much did the Gdansk retailer cut mistakes after adopting the robots?", "answerable": true,
+      "gold_phrases": ["error rate fell from 1.8 percent to 0.4 percent"], "answer_keywords": ["1.8", "0.4"], "reference": "from 1.8 percent to 0.4 percent" },
+    { "id": "p05", "category": "paraphrase", "question": "Can the inventory drone be used outdoors?", "answerable": true,
+      "gold_phrases": ["only be flown indoors"], "answer_keywords": ["indoor|indoors"], "reference": "No, it may only be flown indoors" },
+
+    { "id": "m01", "category": "multi_hop", "question": "How many Atlas robots did Brightmart deploy, and how long does the Atlas battery last?", "answerable": true,
+      "gold_phrases": ["deployed 60 Atlas robots", "lasts 6 hours"], "answer_keywords": ["60", "6|six"], "reference": "60 robots; the battery lasts 6 hours" },
+    { "id": "m02", "category": "multi_hop", "question": "What is the warranty period on the robot that Brightmart deployed?", "answerable": true,
+      "gold_phrases": ["deployed 60 Atlas robots", "24 months for Atlas"], "answer_keywords": ["24"], "reference": "24 months" },
+    { "id": "m03", "category": "multi_hop", "question": "Which OS version do Atlas and Pixie both run, and when was it released?", "answerable": true,
+      "gold_phrases": ["Atlas runs HeliosOS 3.2", "released in March 2024"], "answer_keywords": ["3.2", "March 2024"], "reference": "HeliosOS 3.2, released in March 2024" },
+    { "id": "m04", "category": "multi_hop", "question": "How many robots can share one map in the operating system that Pixie runs?", "answerable": true,
+      "gold_phrases": ["Pixie also runs HeliosOS 3.2", "up to 200 robots"], "answer_keywords": ["200"], "reference": "up to 200 robots" },
+
+    { "id": "u01", "category": "unanswerable", "question": "What is the price of the Pixie drone?", "answerable": false },
+    { "id": "u02", "category": "unanswerable", "question": "Who is the CEO of Brightmart?", "answerable": false },
+    { "id": "u03", "category": "unanswerable", "question": "What is the capital of France?", "answerable": false },
+    { "id": "u04", "category": "unanswerable", "question": "How many employees does Helios Robotics have in the United States?", "answerable": false },
+    { "id": "u05", "category": "unanswerable", "question": "What programming language is HeliosOS written in?", "answerable": false },
+    { "id": "u06", "category": "unanswerable", "question": "Does Atlas support voice control?", "answerable": false },
+    { "id": "u07", "category": "unanswerable", "question": "When will HeliosOS 4.0 be released?", "answerable": false },
+    { "id": "u08", "category": "unanswerable", "question": "Who founded Nordlight Capital?", "answerable": false }
+  ]
+}
